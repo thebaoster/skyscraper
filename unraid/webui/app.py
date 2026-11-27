@@ -111,7 +111,7 @@ state = {
     "anonymous_warning": False,
     "job": None,
     "queue": [],             # tasks: {"kind": "scrape", system, mode} | {"kind": "fix", system, file, query}
-    "log": deque(maxlen=3000),
+    "log": deque(maxlen=5000),
     "proc": None,
     "stop": False,
 }
@@ -389,6 +389,9 @@ async def run_skyscraper(args: list[str], job: dict) -> int:
         if not line.strip():
             continue
         parse(line, job)
+        # The generate pass prints every game again from the cache; keep only warnings and the summary.
+        if job["phase"] == "generate" and (line.startswith("#") or "found! :)" in line):
+            continue
         if not line.startswith(("Title:", "Platform:", "Release Date:", "Developer:", "Publisher:",
                                 "Players:", "Ages:", "Tags:", "Rating", "Cover:", "Screenshot:",
                                 "Wheel:", "Marquee:", "Texture:", "Manual:", "Fanart:", "Backcover:",
