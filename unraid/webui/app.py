@@ -75,6 +75,10 @@ ESDE_ARTWORK = """<?xml version="1.0" encoding="UTF-8"?>
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TAGS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
 PREFIXES = ("disney's ", "disneys ", "the ", "walt disney's ", "marvel's ", "tom clancy's ", "sid meier's ")
+# TOSEC / GoodTools version tokens left after the tags: "Rev PRG0", "Rev 1.1", "Rev A", "v1.0"
+VERSION = re.compile(r"\s+(rev\s+(prg)?[0-9a-z]+(\.\d+)?|v\d+(\.\d+)*[a-z]?)(?=$|[\s,])", re.I)
+# TOSEC moves articles to the end of the title part: "Legend of Zelda, The" / "Simpsons, The - Bart vs. ..."
+ARTICLE = re.compile(r"^(.*?),\s*(the|a|an)(?=$|\s+-\s+|:)", re.I)
 EDITION = re.compile(r"\b(gold|limited|special|collector'?s|deluxe|game of the year|goty|platinum)\s+edition\b", re.I)
 
 
@@ -203,8 +207,17 @@ def set_notfound(system: str, items: list):
     save_json(STATE_DIR / "notfound.json", data)
 
 
+def clean_title(stem: str) -> str:
+    """Filename stem -> plain title: tags, version tokens and a trailing ', The' fixed."""
+    s = VERSION.sub("", TAGS.sub("", stem)).strip()
+    m = ARTICLE.match(s)
+    if m:
+        s = f"{m.group(2).capitalize()} {m.group(1)}{s[m.end():]}"
+    return re.sub(r"\s{2,}", " ", s).strip()
+
+
 def norm_title(s: str) -> str:
-    s = TAGS.sub("", s).lower().replace("&", "and")
+    s = VERSION.sub("", TAGS.sub("", s)).lower().replace("&", "and")
     for p in PREFIXES:
         if s.startswith(p):
             s = s[len(p):]
@@ -223,7 +236,7 @@ def similarity(a: str, b: str) -> float:
 
 def retry_names(file_stem: str) -> list[str]:
     """Cleaned-up name queries for a game ScreenScraper did not find by checksum or file name."""
-    base = TAGS.sub("", file_stem).strip()
+    base = clean_title(file_stem)
     cands = []
 
     def add(s):
