@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>skyscraper</Name>
+  <Repository>ghcr.io/thebaoster/skyscraper:latest</Repository>
+  <Registry>https://github.com/thebaoster/skyscraper/pkgs/container/skyscraper</Registry>
+  <Network>bridge</Network>
+  <Shell>bash</Shell>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/thebaoster/skyscraper/issues</Support>
+  <Project>https://github.com/thebaoster/skyscraper/tree/master/unraid</Project>
+  <Overview>Skyscraper (Gemba fork) with a web UI: scrapes cover art, screenshots, logos and descriptions from ScreenScraper for an ES-DE ROM library and shows per-system art coverage, the live run, requests left today, games not found and the log. Scrapes only games that still lack art by default. The ScreenScraper login is entered in the web UI and kept in memory only (never written to disk). Output is ES-DE downloaded_media plus gamelists.</Overview>
+  <Category>Tools:Utilities MediaApp:Other</Category>
+  <WebUI>http://[IP]:[PORT:8097]/</WebUI>
+  <TemplateURL>https://raw.githubusercontent.com/thebaoster/skyscraper/master/unraid/templates/skyscraper.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/thebaoster/skyscraper/master/docs/resources/skyscraper_logo.png</Icon>
+  <ExtraParams>--hostname skyscraper</ExtraParams>
+  <Config Name="Web UI Port" Target="8097" Default="8097" Mode="tcp" Description="Host port for the web UI." Type="Port" Display="always" Required="true" Mask="false">8097</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/skyscraper" Mode="rw" Description="Skyscraper cache and settings (.skyscraper/), ES-DE gamelists (gamelists/), web UI history (webui/)." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/skyscraper</Config>
+  <Config Name="ROMs" Target="/roms" Default="/mnt/user/Emulation/roms" Mode="ro" Description="ES-DE ROM directory: one folder per system (snes, genesis, switch, ...). Mounted read-only." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Emulation/roms</Config>
+  <Config Name="Media" Target="/media" Default="/mnt/user/Emulation/tools/downloaded_media" Mode="rw" Description="ES-DE downloaded_media folder; point ES-DE's MediaDirectory here on every device." Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Emulation/tools/downloaded_media</Config>
+  <Config Name="Threads" Target="SKYSCRAPER_THREADS" Default="6" Mode="" Description="Scraper threads to ask for. ScreenScraper caps this per account (1 anonymous, more for registered/Patreon accounts)." Type="Variable" Display="advanced" Required="false" Mask="false">6</Config>
+  <Config Name="Timezone" Target="TZ" Default="UTC" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">UTC</Config>
+  <Config Name="PUID" Target="PUID" Default="99" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">99</Config>
+  <Config Name="PGID" Target="PGID" Default="100" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">100</Config>
+</Container>

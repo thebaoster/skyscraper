@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skyscraper</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1d2230; --muted: #667085; --line: #e3e6ec;
+    --accent: #3b6fd8; --good: #1f8f5f; --warn: #b7791f; --bad: #c2410c; --bar: #e8ecf3;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151c; --panel: #1a1f29; --text: #e6e9ef; --muted: #98a2b3; --line: #2a3140;
+            --accent: #6d9bff; --good: #4ade80; --warn: #fbbf24; --bad: #fb923c; --bar: #262d3a; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; padding: 14px 20px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 18px; margin: 0 12px 0 0; }
+  .stat { display: flex; flex-direction: column; }
+  .stat b { font-size: 16px; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; gap: 16px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  section h2 { font-size: 15px; margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 7px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--bad); }
+  button:disabled { opacity: .5; cursor: default; }
+  .muted { color: var(--muted); }
+  .bar { height: 8px; background: var(--bar); border-radius: 4px; overflow: hidden; min-width: 80px; }
+  .bar > i { display: block; height: 100%; background: var(--good); }
+  .bar.big { height: 12px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .pill { font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); }
+  .ok { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .covers { display: flex; gap: 8px; overflow-x: auto; padding-top: 8px; }
+  .covers figure { margin: 0; width: 84px; flex: none; }
+  .covers img { width: 84px; height: 110px; object-fit: contain; background: var(--bar); border-radius: 4px; }
+  .covers figcaption { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  pre { margin: 0; max-height: 320px; overflow: auto; font-size: 12px; background: var(--bg); padding: 10px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } .hide-sm { display: none; } }
+  dialog { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 18px; width: min(380px, 92vw); }
+  dialog input { width: 100%; padding: 8px; margin: 4px 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+  .notice { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--warn); color: var(--warn); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Skyscraper</h1>
+  <div class="stat"><b id="acct">-</b><span>ScreenScraper login</span></div>
+  <div class="stat"><b id="quota">-</b><span>requests left today</span></div>
+  <div class="stat"><b id="totals">-</b><span>games with cover art</span></div>
+  <div class="stat"><b id="missingTotal">-</b><span>games missing art</span></div>
+  <div class="row" style="margin-left:auto">
+    <button id="loginBtn">Set login</button>
+    <button id="logoutBtn" class="danger" hidden>Forget login</button>
+  </div>
+</header>
+
+<main>
+  <div id="anon" class="notice" hidden>Last run used anonymous access (1 thread). Check the login.</div>
+
+  <section>
+    <h2>Now <span class="row"><button id="stopBtn" class="danger" disabled>Stop</button></span></h2>
+    <div id="jobIdle" class="muted">Idle.</div>
+    <div id="job" hidden>
+      <div class="row" style="justify-content:space-between">
+        <div><b id="jobSys"></b> <span class="pill" id="jobPhase"></span> <span class="muted" id="jobMode"></span></div>
+        <div class="muted"><span id="jobCount"></span> &middot; ETA <span id="jobEta">-</span> &middot; <span id="jobThreads"></span></div>
+      </div>
+      <div class="bar big" style="margin:8px 0"><i id="jobBar" style="width:0"></i></div>
+      <div class="row"><span class="ok">Found <b id="jobFound">0</b></span><span class="bad">Not found <b id="jobNf">0</b></span><span class="muted">Current: <span id="jobCur"></span></span></div>
+      <div class="covers" id="jobCovers"></div>
+    </div>
+    <div id="queue" class="muted" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <h2>Systems
+      <span class="row">
+        <button id="refreshBtn">Rescan</button>
+        <button id="scrapeSel" class="primary">Scrape missing (selected)</button>
+        <button id="scrapeAll">Scrape all missing</button>
+      </span>
+    </h2>
+    <table>
+      <thead><tr><th><input type="checkbox" id="selAll"></th><th>System</th><th class="hide-sm">Platform</th><th class="num">Games</th><th class="num">Covers</th><th class="num">Missing</th><th>Art</th><th class="num hide-sm">Not found</th><th class="hide-sm">Last run</th></tr></thead>
+      <tbody id="sysRows"><tr><td colspan="9" class="muted">Scanning...</td></tr></tbody>
+    </table>
+  </section>
+
+  <div class="grid2">
+    <section>
+      <h2>Not found <select id="nfSys"></select></h2>
+      <div id="nfList" class="muted">Pick a system.</div>
+    </section>
+    <section>
+      <h2>Recent runs</h2>
+      <table><thead><tr><th>When</th><th>System</th><th class="num">Found</th><th class="num">Not found</th><th>Result</th></tr></thead><tbody id="hist"></tbody></table>
+    </section>
+  </div>
+
+  <section>
+    <h2>Log <button id="logToggle">Show</button></h2>
+    <pre id="log" hidden></pre>
+  </section>
+</main>
+
+<dialog id="loginDlg">
+  <form method="dialog" id="loginForm">
+    <h2 style="margin-top:0;font-size:16px">ScreenScraper login</h2>
+    <p class="muted" style="margin-top:0">Kept in memory only. It is gone when the container restarts.</p>
+    <label>Username<input id="ssUser" autocomplete="username" required></label>
+    <label>Password<input id="ssPass" type="password" autocomplete="current-password" required></label>
+    <div class="row" style="justify-content:flex-end"><button value="cancel" formnovalidate>Cancel</button><button class="primary" value="ok">Save</button></div>
+  </form>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtNum = n => n == null ? "-" : n.toLocaleString();
+const ago = t => { if (!t) return "-"; const s = Date.now()/1000 - t; if (s < 90) return "just now"; if (s < 5400) return Math.round(s/60) + " min ago"; if (s < 129600) return Math.round(s/3600) + " h ago"; return new Date(t*1000).toLocaleDateString(); };
+let systems = [], lastJobSys = null, logOpen = false;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.detail || r.statusText); }
+  return r.json();
+}
+
+function renderSystems() {
+  const sel = new Set([...document.querySelectorAll(".sysChk:checked")].map(c => c.value));
+  $("sysRows").innerHTML = systems.map(s => {
+    const pct = s.games ? Math.round(100 * s.covers / s.games) : 0;
+    const lr = s.last_run ? `${ago(s.last_run.finished)} <span class="muted">(${s.last_run.found}/${s.last_run.total})</span>` : '<span class="muted">never</span>';
+    return `<tr><td><input type="checkbox" class="sysChk" value="${esc(s.system)}" ${sel.has(s.system) ? "checked" : ""}></td>
+      <td><b>${esc(s.system)}</b></td><td class="hide-sm muted">${esc(s.platform)}</td>
+      <td class="num">${fmtNum(s.games)}</td><td class="num">${fmtNum(s.covers)}</td>
+      <td class="num ${s.missing ? "warn" : "ok"}">${fmtNum(s.missing)}</td>
+      <td><div class="bar"><i style="width:${pct}%"></i></div></td>
+      <td class="num hide-sm">${s.not_found ? `<a href="#" data-nf="${esc(s.system)}">${s.not_found}</a>` : "-"}</td>
+      <td class="hide-sm">${lr}</td></tr>`;
+  }).join("") || '<tr><td colspan="9" class="muted">No ROM folders found under /roms.</td></tr>';
+  const games = systems.reduce((a, s) => a + s.games, 0), covers = systems.reduce((a, s) => a + s.covers, 0);
+  $("totals").textContent = `${fmtNum(covers)} / ${fmtNum(games)}`;
+  $("missingTotal").textContent = fmtNum(games - covers);
+  const cur = $("nfSys").value;
+  $("nfSys").innerHTML = '<option value="">system...</option>' + systems.filter(s => s.not_found).map(s => `<option ${s.system === cur ? "selected" : ""}>${esc(s.system)}</option>`).join("");
+}
+
+async function loadSystems(refresh = false) {
+  systems = await api("/api/systems" + (refresh ? "?refresh=true" : ""));
+  renderSystems();
+}
+
+function renderStatus(st) {
+  $("acct").textContent = st.creds.set ? st.creds.user : "not set";
+  $("acct").className = st.creds.set ? "ok" : "warn";
+  $("loginBtn").textContent = st.creds.set ? "Change login" : "Set login";
+  $("logoutBtn").hidden = !st.creds.set;
+  $("quota").textContent = st.quota ? fmtNum(st.quota.remaining) : "-";
+  $("quota").title = st.quota ? "as of " + ago(st.quota.at) : "shown after the first scrape";
+  $("anon").hidden = !st.anonymous_warning;
+  const j = st.job;
+  $("job").hidden = !j; $("jobIdle").hidden = !!j; $("stopBtn").disabled = !j && !st.queue.length;
+  if (j) {
+    $("jobSys").textContent = `${j.system} (${j.platform})`;
+    $("jobPhase").textContent = j.phase === "gather" ? "scraping" : j.phase === "generate" ? "writing media" : j.phase;
+    $("jobMode").textContent = j.mode === "missing" ? "only missing art" : "all games";
+    $("jobCount").textContent = `${fmtNum(j.done)} / ${fmtNum(j.total)}`;
+    $("jobEta").textContent = j.eta || "-";
+    $("jobThreads").textContent = j.threads ? `${j.threads} threads` : "";
+    $("jobBar").style.width = (j.total ? Math.round(100 * j.done / j.total) : 0) + "%";
+    $("jobFound").textContent = j.found; $("jobNf").textContent = j.not_found.length;
+    $("jobCur").textContent = j.current || "-";
+    $("jobCovers").innerHTML = j.phase === "generate" || j.phase === "done" ? j.recent.map(g =>
+      `<figure><img loading="lazy" src="/api/cover/${encodeURIComponent(j.system)}/${encodeURIComponent(g)}" onerror="this.style.visibility='hidden'"><figcaption title="${esc(g)}">${esc(g)}</figcaption></figure>`).join("") : "";
+  }
+  $("queue").textContent = st.queue.length ? "Queued: " + st.queue.map(q => q.system).join(", ") : "";
+  if (lastJobSys && (!j || j.system !== lastJobSys)) loadSystems(true);
+  lastJobSys = j ? j.system : null;
+  $("hist").innerHTML = st.history.map(h => `<tr><td>${ago(h.finished)}</td><td>${esc(h.system)}</td>
+    <td class="num">${fmtNum(h.found)}/${fmtNum(h.total)}</td><td class="num">${fmtNum(h.not_found)}</td>
+    <td class="${h.quota_hit ? "bad" : h.phase === "done" ? "ok" : "warn"}">${h.quota_hit ? "daily limit hit" : esc(h.phase)}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">No runs yet.</td></tr>';
+  if (logOpen) { const el = $("log"), atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 20; el.textContent = st.log.join("\n"); if (atEnd) el.scrollTop = el.scrollHeight; }
+}
+
+async function poll() {
+  try { renderStatus(await api("/api/status")); } catch (e) { console.warn(e); }
+  setTimeout(poll, 2000);
+}
+
+async function showNotFound(sys) {
+  $("nfSys").value = sys;
+  if (!sys) { $("nfList").innerHTML = "Pick a system."; return; }
+  const list = await api("/api/notfound/" + encodeURIComponent(sys));
+  $("nfList").innerHTML = list.length ? "<ul style='margin:0;padding-left:18px'>" + list.map(n => `<li>${esc(n.game)} <span class="muted">(${esc(n.why)})</span></li>`).join("") + "</ul>" : "None.";
+}
+
+async function scrape(list) {
+  if (!list.length) return alert("Pick at least one system with missing art.");
+  try { const r = await api("/api/scrape", { method: "POST", body: JSON.stringify({ systems: list, mode: "missing" }) }); if (!r.queued.length) alert("Already queued or running."); }
+  catch (e) { alert(e.message); if (/login/i.test(e.message)) $("loginDlg").showModal(); }
+}
+
+$("scrapeSel").onclick = () => scrape([...document.querySelectorAll(".sysChk:checked")].map(c => c.value));
+$("scrapeAll").onclick = () => scrape(systems.filter(s => s.missing).map(s => s.system));
+$("selAll").onchange = e => document.querySelectorAll(".sysChk").forEach(c => c.checked = e.target.checked);
+$("refreshBtn").onclick = () => loadSystems(true);
+$("stopBtn").onclick = () => api("/api/stop", { method: "POST" });
+$("logToggle").onclick = () => { logOpen = !logOpen; $("log").hidden = !logOpen; $("logToggle").textContent = logOpen ? "Hide" : "Show"; };
+$("nfSys").onchange = e => showNotFound(e.target.value);
+$("sysRows").onclick = e => { const a = e.target.closest("[data-nf]"); if (a) { e.preventDefault(); showNotFound(a.dataset.nf); } };
+$("loginBtn").onclick = () => { $("ssPass").value = ""; $("loginDlg").showModal(); };
+$("logoutBtn").onclick = () => api("/api/credentials", { method: "DELETE" });
+$("loginForm").onsubmit = async e => {
+  if (e.submitter && e.submitter.value === "cancel") return;
+  e.preventDefault();
+  try { await api("/api/credentials", { method: "POST", body: JSON.stringify({ username: $("ssUser").value.trim(), password: $("ssPass").value }) }); $("ssPass").value = ""; $("loginDlg").close(); }
+  catch (err) { alert(err.message); }
+};
+
+loadSystems(); poll(); setInterval(() => loadSystems(), 60000);
+</script>
+</body>
+</html>
