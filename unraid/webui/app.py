@@ -216,18 +216,22 @@ def parse(line: str, job: dict):
         job["done"], job["total"] = int(m.group(1)), int(m.group(2))
     if m := re.search(r"Starting scraping run on (\d+) files using (\d+) thread", line):
         job["total"], job["threads"] = int(m.group(1)), int(m.group(2))
+    # The generate pass prints "found!" again for every cached game: count only while gathering,
+    # and use the generate pass for the "latest covers" strip (the files exist by then).
     if m := re.search(r"---- Game '(.+)' found! :\)", line):
-        job["found"] += 1
         job["current"] = m.group(1)
-        job["recent"] = ([m.group(1)] + job["recent"])[:12]
-    elif m := re.search(r"---- Game '(.+)' (not found|match .* too low)", line):
+        if job["phase"] == "gather":
+            job["found"] += 1
+        else:
+            job["recent"] = ([m.group(1)] + job["recent"])[:12]
+    elif job["phase"] == "gather" and (m := re.search(r"---- Game '(.+)' (not found|match .* too low)", line)):
         job["current"] = m.group(1)
         job["not_found"].append({"game": m.group(1), "why": "low match" if "too low" in line else "not found"})
     if m := re.search(r"requests remaining: (\d+)", line):
         state["quota"] = {"remaining": int(m.group(1)), "at": time.time()}
     if m := re.search(r"Est\. time left : (\S+)", line):
         job["eta"] = m.group(1)
-    if "anonymous limit" in line:
+    if "anonymous limit" in line or "login error" in line.lower() or "Continuing with unregistered user" in line:
         state["anonymous_warning"] = True
     if "Forcing thread" in line and "to stop" in line:
         job["quota_hit"] = True
