@@ -64,7 +64,8 @@
 </header>
 
 <main>
-  <div id="anon" class="notice" hidden>Last run used anonymous access (1 thread). Check the login.</div>
+  <div id="anon" class="notice" hidden>ScreenScraper did not accept the login, so the last run was anonymous (1 thread, low daily limit). Use your ScreenScraper username, not the email.</div>
+  <div id="fixNote" class="notice" hidden></div>
 
   <section>
     <h2>Now <span class="row"><button id="stopBtn" class="danger" disabled>Stop</button></span></h2>
@@ -90,14 +91,22 @@
       </span>
     </h2>
     <table>
-      <thead><tr><th><input type="checkbox" id="selAll"></th><th>System</th><th class="hide-sm">Platform</th><th class="num">Games</th><th class="num">Covers</th><th class="num">Missing</th><th>Art</th><th class="num hide-sm">Not found</th><th class="hide-sm">Last run</th></tr></thead>
-      <tbody id="sysRows"><tr><td colspan="9" class="muted">Scanning...</td></tr></tbody>
+      <thead><tr><th><input type="checkbox" id="selAll"></th><th>System</th><th class="hide-sm">Platform</th><th class="num">Games</th><th class="num">Covers</th><th class="num">Missing</th><th>Art</th><th class="num hide-sm">Not found</th><th class="num hide-sm">To check</th><th class="hide-sm">Last run</th></tr></thead>
+      <tbody id="sysRows"><tr><td colspan="10" class="muted">Scanning...</td></tr></tbody>
     </table>
+  </section>
+
+  <section>
+    <h2>Check matches <select id="rvSys"></select></h2>
+    <p class="muted" style="margin-top:0">Games whose scraped title looks different from the file name. Many are the same game under another region's name (ScreenScraper matched the file's checksum), so check the cover.
+      <b>OK</b> keeps it, <b>Wrong</b> removes its art, <b>Fix</b> re-scrapes it with a name or a ScreenScraper game ID (the number after <code>gameid=</code> in the game's screenscraper.fr address).</p>
+    <div id="rvList" class="muted">Pick a system.</div>
   </section>
 
   <div class="grid2">
     <section>
       <h2>Not found <select id="nfSys"></select></h2>
+      <p class="muted" style="margin-top:0">ScreenScraper found these by neither checksum nor name (cleaned-up names were tried too). Search screenscraper.fr, then Fix with the game ID or its exact name.</p>
       <div id="nfList" class="muted">Pick a system.</div>
     </section>
     <section>
@@ -127,7 +136,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmtNum = n => n == null ? "-" : n.toLocaleString();
 const ago = t => { if (!t) return "-"; const s = Date.now()/1000 - t; if (s < 90) return "just now"; if (s < 5400) return Math.round(s/60) + " min ago"; if (s < 129600) return Math.round(s/3600) + " h ago"; return new Date(t*1000).toLocaleDateString(); };
-let systems = [], lastJobSys = null, logOpen = false;
+let systems = [], lastJobSys = null, logOpen = false, lastFixAt;
 
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
@@ -145,14 +154,31 @@ function renderSystems() {
       <td class="num">${fmtNum(s.games)}</td><td class="num">${fmtNum(s.covers)}</td>
       <td class="num ${s.missing ? "warn" : "ok"}">${fmtNum(s.missing)}</td>
       <td><div class="bar"><i style="width:${pct}%"></i></div></td>
-      <td class="num hide-sm">${s.not_found ? `<a href="#" data-nf="${esc(s.system)}">${s.not_found}</a>` : "-"}</td>
+      <td class="num hide-sm">${s.not_found + s.marked_wrong ? `<a href="#" data-nf="${esc(s.system)}">${s.not_found + s.marked_wrong}</a>` : "-"}</td>
+      <td class="num hide-sm">${s.to_review ? `<a href="#" data-rv="${esc(s.system)}">${s.to_review}</a>` : "-"}</td>
       <td class="hide-sm">${lr}</td></tr>`;
-  }).join("") || '<tr><td colspan="9" class="muted">No ROM folders found under /roms.</td></tr>';
+  }).join("") || '<tr><td colspan="10" class="muted">No ROM folders found under /roms.</td></tr>';
   const games = systems.reduce((a, s) => a + s.games, 0), covers = systems.reduce((a, s) => a + s.covers, 0);
   $("totals").textContent = `${fmtNum(covers)} / ${fmtNum(games)}`;
   $("missingTotal").textContent = fmtNum(games - covers);
-  const cur = $("nfSys").value;
-  $("nfSys").innerHTML = '<option value="">system...</option>' + systems.filter(s => s.not_found).map(s => `<option ${s.system === cur ? "selected" : ""}>${esc(s.system)}</option>`).join("");
+  const cur = $("nfSys").value, rcur = $("rvSys").value;
+  $("nfSys").innerHTML = '<option value="">system...</option>' + systems.filter(s => s.not_found + s.marked_wrong).map(s => `<option ${s.system === cur ? "selected" : ""}>${esc(s.system)}</option>`).join("");
+  $("rvSys").innerHTML = '<option value="">system...</option>' + systems.filter(s => s.to_review).map(s => `<option ${s.system === rcur ? "selected" : ""}>${esc(s.system)}</option>`).join("");
+}
+
+const fixBox = (sys, file) => file ? `<span class="row" style="flex-wrap:nowrap"><input class="fixQ" placeholder="name or game ID" style="width:150px;padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text)"><button data-fix="${esc(file)}" data-sys="${esc(sys)}">Fix</button></span>` : "";
+const ssSearch = name => `<a target="_blank" rel="noopener" href="https://www.screenscraper.fr/recherche.php?recherche=${encodeURIComponent(name.replace(/\s*[\(\[][^\)\]]*[\)\]]/g, "").trim())}">search</a>`;
+
+async function showReview(sys) {
+  $("rvSys").value = sys;
+  if (!sys) { $("rvList").innerHTML = "Pick a system."; return; }
+  const rows = await api("/api/review/" + encodeURIComponent(sys));
+  $("rvList").innerHTML = rows.length ? `<table><thead><tr><th>Cover</th><th>File</th><th>Matched as</th><th class="num hide-sm">Similarity</th><th></th></tr></thead><tbody>` + rows.map(r => {
+    const st = r.file.replace(/\.[^.]+$/, "");
+    return `<tr><td>${r.has_cover ? `<img loading="lazy" style="width:48px;height:62px;object-fit:contain" src="/api/cover/${encodeURIComponent(sys)}/${encodeURIComponent(st)}">` : '<span class="muted">none</span>'}</td>
+      <td>${esc(st)}</td><td><b>${esc(r.title)}</b></td><td class="num hide-sm">${Math.round(r.score * 100)}%</td>
+      <td><span class="row" style="flex-wrap:nowrap"><button data-mark="ok" data-file="${esc(r.file)}" data-sys="${esc(sys)}" class="ok">OK</button><button data-mark="wrong" data-file="${esc(r.file)}" data-sys="${esc(sys)}" class="danger">Wrong</button>${fixBox(sys, r.file)} ${ssSearch(st)}</span></td></tr>`;
+  }).join("") + "</tbody></table>" : "Nothing to check.";
 }
 
 async function loadSystems(refresh = false) {
@@ -172,18 +198,29 @@ function renderStatus(st) {
   $("job").hidden = !j; $("jobIdle").hidden = !!j; $("stopBtn").disabled = !j && !st.queue.length;
   if (j) {
     $("jobSys").textContent = `${j.system} (${j.platform})`;
-    $("jobPhase").textContent = j.phase === "gather" ? "scraping" : j.phase === "generate" ? "writing media" : j.phase;
-    $("jobMode").textContent = j.mode === "missing" ? "only missing art" : "all games";
-    $("jobCount").textContent = `${fmtNum(j.done)} / ${fmtNum(j.total)}`;
+    $("jobPhase").textContent = { gather: "scraping", retry: "retrying not found with cleaned-up names", generate: "writing media", fix: "fixing one game" }[j.phase] || j.phase;
+    $("jobMode").textContent = j.kind === "fix" ? "" : j.mode === "missing" ? "only missing art" : "all games";
+    const gen = j.phase === "generate", d = gen ? j.gen_done : j.done, t = gen ? j.gen_total : j.total;
+    $("jobCount").textContent = `${fmtNum(d)} / ${fmtNum(t)}${j.recovered && j.recovered.length ? ` · recovered ${j.recovered.length}` : ""}`;
     $("jobEta").textContent = j.eta || "-";
     $("jobThreads").textContent = j.threads ? `${j.threads} threads` : "";
-    $("jobBar").style.width = (j.total ? Math.round(100 * j.done / j.total) : 0) + "%";
+    $("jobBar").style.width = (t ? Math.round(100 * d / t) : 0) + "%";
     $("jobFound").textContent = j.found; $("jobNf").textContent = j.not_found.length;
     $("jobCur").textContent = j.current || "-";
     $("jobCovers").innerHTML = j.phase === "generate" || j.phase === "done" ? j.recent.map(g =>
       `<figure><img loading="lazy" src="/api/cover/${encodeURIComponent(j.system)}/${encodeURIComponent(g)}" onerror="this.style.visibility='hidden'"><figcaption title="${esc(g)}">${esc(g)}</figcaption></figure>`).join("") : "";
   }
-  $("queue").textContent = st.queue.length ? "Queued: " + st.queue.map(q => q.system).join(", ") : "";
+  $("queue").textContent = st.queue.length ? "Queued: " + st.queue.map(q => q.kind === "fix" ? `fix ${q.file}` : q.system).join(", ") : "";
+  if (st.last_fix && st.last_fix.at !== lastFixAt) {
+    if (lastFixAt !== undefined) {
+      const f = st.last_fix; $("fixNote").hidden = false;
+      $("fixNote").className = "notice " + (f.ok ? "ok" : "");
+      $("fixNote").textContent = f.ok ? `Fixed ${f.file} (${f.query}).` : `No match for ${f.file} with "${f.query}". Nothing changed.`;
+      if ($("rvSys").value === f.system) showReview(f.system);
+      if ($("nfSys").value === f.system) showNotFound(f.system);
+    }
+    lastFixAt = st.last_fix.at;
+  } else if (!st.last_fix) lastFixAt = null;
   if (lastJobSys && (!j || j.system !== lastJobSys)) loadSystems(true);
   lastJobSys = j ? j.system : null;
   $("hist").innerHTML = st.history.map(h => `<tr><td>${ago(h.finished)}</td><td>${esc(h.system)}</td>
@@ -201,8 +238,26 @@ async function showNotFound(sys) {
   $("nfSys").value = sys;
   if (!sys) { $("nfList").innerHTML = "Pick a system."; return; }
   const list = await api("/api/notfound/" + encodeURIComponent(sys));
-  $("nfList").innerHTML = list.length ? "<ul style='margin:0;padding-left:18px'>" + list.map(n => `<li>${esc(n.game)} <span class="muted">(${esc(n.why)})</span></li>`).join("") + "</ul>" : "None.";
+  $("nfList").innerHTML = list.length ? "<table><tbody>" + list.map(n => `<tr><td>${esc(n.game)} <span class="muted">(${esc(n.why)})</span></td>
+    <td><span class="row" style="flex-wrap:nowrap">${fixBox(sys, n.file)} ${ssSearch(n.game)}</span></td></tr>`).join("") + "</tbody></table>" : "None.";
 }
+
+document.addEventListener("click", async e => {
+  const fix = e.target.closest("[data-fix]"), mark = e.target.closest("[data-mark]");
+  try {
+    if (fix) {
+      const q = fix.parentElement.querySelector(".fixQ").value.trim();
+      if (!q) return alert("Type the game's name or its ScreenScraper game ID first.");
+      const r = await api("/api/fix", { method: "POST", body: JSON.stringify({ system: fix.dataset.sys, file: fix.dataset.fix, query: q }) });
+      fix.textContent = "Queued"; fix.disabled = true;
+      $("fixNote").hidden = false; $("fixNote").className = "notice"; $("fixNote").textContent = `Fixing ${fix.dataset.fix} with ${r.query}...`;
+    } else if (mark) {
+      await api("/api/mark", { method: "POST", body: JSON.stringify({ system: mark.dataset.sys, file: mark.dataset.file, verdict: mark.dataset.mark }) });
+      mark.closest("tr").remove();
+      loadSystems(true);
+    }
+  } catch (err) { alert(err.message); }
+});
 
 async function scrape(list) {
   if (!list.length) return alert("Pick at least one system with missing art.");
@@ -217,7 +272,12 @@ $("refreshBtn").onclick = () => loadSystems(true);
 $("stopBtn").onclick = () => api("/api/stop", { method: "POST" });
 $("logToggle").onclick = () => { logOpen = !logOpen; $("log").hidden = !logOpen; $("logToggle").textContent = logOpen ? "Hide" : "Show"; };
 $("nfSys").onchange = e => showNotFound(e.target.value);
-$("sysRows").onclick = e => { const a = e.target.closest("[data-nf]"); if (a) { e.preventDefault(); showNotFound(a.dataset.nf); } };
+$("rvSys").onchange = e => showReview(e.target.value);
+$("sysRows").onclick = e => {
+  const a = e.target.closest("[data-nf]"), r = e.target.closest("[data-rv]");
+  if (a) { e.preventDefault(); showNotFound(a.dataset.nf); a.closest("main").querySelector("#nfList").scrollIntoView({ behavior: "smooth", block: "center" }); }
+  if (r) { e.preventDefault(); showReview(r.dataset.rv); $("rvList").scrollIntoView({ behavior: "smooth", block: "start" }); }
+};
 $("loginBtn").onclick = () => { $("ssPass").value = ""; $("loginDlg").showModal(); };
 $("logoutBtn").onclick = () => api("/api/credentials", { method: "DELETE" });
 $("loginForm").onsubmit = async e => {
