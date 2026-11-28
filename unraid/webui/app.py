@@ -77,8 +77,12 @@ ESDE_ARTWORK = """<?xml version="1.0" encoding="UTF-8"?>
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 TAGS = re.compile(r"\s*[\(\[][^\)\]]*[\)\]]")
 PREFIXES = ("disney's ", "disneys ", "the ", "walt disney's ", "marvel's ", "tom clancy's ", "sid meier's ")
-# TOSEC / GoodTools version tokens left after the tags: "Rev PRG0", "Rev 1.1", "Rev A", "v1.0"
-VERSION = re.compile(r"\s+(rev\s+(prg)?[0-9a-z]+(\.\d+)?|v\d+(\.\d+)*[a-z]?)(?=$|[\s,])", re.I)
+# TOSEC / GoodTools / scene version tokens left after the tags: "Rev PRG0", "Rev 1.1", "Rev A", "v1.0",
+# "v1.1SUB", and a copy number after a version at the very end ("La Pucelle Ragnarok v1.1 2").
+VERSION = re.compile(r"\s+(rev\s+(prg)?[0-9a-z]+(\.\d+)?|v\d+(\.\d+)*[a-z]*(\s+\d$)?)(?=$|[\s,])", re.I)
+# Scene-style names without brackets: "Metal Gear Acid USA", "AFL Challenge EUR", "FIFA 14 USA PSN",
+# "Last Ranker ep ULJM", "... English", "Digimon World Re Digitize SUB" (only at the end of the name).
+TRAILING = re.compile(r"(\s+(usa|eur|europe|jpn|jap|japan|psn|english|eng|sub|ep|ul[eju][sm]|uc[eu]s|np[eu][hz]))+$", re.I)
 # TOSEC moves articles to the end of the title part: "Legend of Zelda, The" / "Simpsons, The - Bart vs. ..."
 ARTICLE = re.compile(r"^(.*?),\s*(the|a|an)(?=$|\s+-\s+|:)", re.I)
 # Names that went through a URL encoder once: "[0100C11012C68000][v131072][US]" became
@@ -214,7 +218,7 @@ def set_notfound(system: str, items: list):
 
 def clean_title(stem: str) -> str:
     """Filename stem -> plain title: tags, version tokens and a trailing ', The' fixed."""
-    s = VERSION.sub("", TAGS.sub("", URL_BRACKETS.sub("", stem))).strip()
+    s = TRAILING.sub("", VERSION.sub("", TAGS.sub("", URL_BRACKETS.sub("", stem))).strip())
     m = ARTICLE.match(s)
     if m:
         s = f"{m.group(2).capitalize()} {m.group(1)}{s[m.end():]}"
@@ -222,7 +226,7 @@ def clean_title(stem: str) -> str:
 
 
 def norm_title(s: str) -> str:
-    s = VERSION.sub("", TAGS.sub("", URL_BRACKETS.sub("", s))).lower().replace("&", "and")
+    s = TRAILING.sub("", VERSION.sub("", TAGS.sub("", URL_BRACKETS.sub("", s))).strip()).lower().replace("&", "and")
     for p in PREFIXES:
         if s.startswith(p):
             s = s[len(p):]
