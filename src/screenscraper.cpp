@@ -525,6 +525,22 @@ QList<QString> ScreenScraper::getSearchNames(const QFileInfo &info,
 
     QString searchName = lookupSearchName(info, baseName, debug);
 
+    if (info.size() != 0 && !config->searchStem.isEmpty()) {
+        // A stem search sends only the file name, so decide it before hashing:
+        // no need to read a (possibly multi-GB) ROM for unused checksums
+        QString fnWithExt = info.fileName();
+        QString exts = config->searchStem;
+        for (const auto &e : exts.remove('*').split(' ')) {
+            if (fnWithExt.endsWith(e, Qt::CaseInsensitive)) {
+                QString romName = fnWithExt.replace(
+                    fnWithExt.length() - e.length(), e.length(), "");
+                searchNames.append("romnom=" +
+                                   QUrl::toPercentEncoding(romName, "()"));
+                return searchNames;
+            }
+        }
+    }
+
     QList<QString> hashList;
     QCryptographicHash md5(QCryptographicHash::Md5);
     QCryptographicHash sha1(QCryptographicHash::Sha1);
@@ -632,26 +648,10 @@ QList<QString> ScreenScraper::getSearchNames(const QFileInfo &info,
     hashList.append(sha1Result.toUpper());
 
     if (info.size() != 0) {
-        QString fnWithExt = info.fileName();
-        bool searchByStem = false;
-        if (!config->searchStem.isEmpty()) {
-            for (const auto &e : config->searchStem.remove('*').split(' ')) {
-                if (fnWithExt.endsWith(e, Qt::CaseInsensitive)) {
-                    searchByStem = true;
-                    QString romName = fnWithExt.replace(
-                        fnWithExt.length() - e.length(), e.length(), "");
-                    searchNames.append("romnom=" +
-                                       QUrl::toPercentEncoding(romName, "()"));
-                    break;
-                }
-            }
-        }
-        if (!searchByStem) {
-            searchNames.append(
-                "crc=" + hashList.at(1) + "&md5=" + hashList.at(2) +
-                "&sha1=" + hashList.at(3) + "&romnom=" + hashList.at(0) +
-                "&romtaille=" + QString::number(info.size()));
-        }
+        searchNames.append("crc=" + hashList.at(1) + "&md5=" + hashList.at(2) +
+                           "&sha1=" + hashList.at(3) + "&romnom=" +
+                           hashList.at(0) + "&romtaille=" +
+                           QString::number(info.size()));
     } else {
         // file not accessible or size is 0
         // query only by game title

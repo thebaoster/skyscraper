@@ -367,10 +367,16 @@ def glob_escape(s: str) -> str:
 #   Skyscraper knows: media (covers) are picked by the same list, and a short list drops box art that
 #   ScreenScraper only has for, say, "fr". A region in the file name still moves up (regionFromFilename="inline").
 # - brackets: ES-DE shows "Gremlins 2: The New Batch", not "... (1990-10)(Sunsoft)(US)".
+# - [switch] searchStem: look Switch dumps up by file name only. ScreenScraper practically never matches
+#   NSP/NSZ/XCI/XCZ dumps by checksum (matches come from the name, the cleaned-name retry and the title
+#   search), and checksumming meant reading every 1-15 GB file in full: a refresh read 232 GB in 15 min
+#   and saturated the array (2026-11-28). Disc systems (ps2, psx, wii, gc) keep checksums: Redump ones match.
 RUN_SETTINGS = ('[main]\n'
                 'ignoreYearInFilename="true"\n'
                 'regionPrios="us, wor, ss, ca, ame, cus, eu, uk, au, nz, jp, de, fr, sp, it, nl, se, dk, no, pl, ru, gr, br, kr, cn, tw, asi"\n'
-                'brackets="false"\n')
+                'brackets="false"\n'
+                '[switch]\n'
+                'searchStem="nsp nsz xci xcz"\n')
 
 
 def settings_file() -> str:
