@@ -524,6 +524,11 @@ async def scrape_system(system: str, mode: str):
         finally:
             lst.unlink(missing_ok=True)
         # Second chance for games not found: cleaned-up names (no region tags, "Disney's", editions, subtitles).
+        if mode == "refresh":
+            # A game ScreenScraper no longer finds by file name keeps its cached data (often from an
+            # earlier retry or a manual Fix), so it is not "not found" and needs no retry.
+            covers = stems_in(MEDIA / system / "covers")
+            job["not_found"] = [n for n in job["not_found"] if n["game"] not in covers]
         if job["not_found"] and not state["stop"] and not job["quota_hit"]:
             job["phase"] = "retry"
             log(f"== {system}: retrying {len(job['not_found'])} not-found games with cleaned-up names")
