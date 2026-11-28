@@ -362,7 +362,11 @@ class CredFile:
         user, password = state["creds"]
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(f'[screenscraper]\nuserCreds="{user}:{password}"\n')
+            # TOSEC names carry a year ("(1990)"); a re-release or another region often has a different
+            # one on ScreenScraper, and Skyscraper would discard an otherwise good match. The title match
+            # and Check matches still guard against wrong games.
+            fh.write('[main]\nignoreYearInFilename="true"\n'
+                     f'[screenscraper]\nuserCreds="{user}:{password}"\n')
         return str(self.path)
 
     def __exit__(self, *exc):
