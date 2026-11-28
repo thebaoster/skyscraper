@@ -608,6 +608,10 @@ async def scrape_system(system: str, mode: str):
                     # Last try: ScreenScraper's title search, then fetch the closest game by its id.
                     title = clean_title(item["game"])
                     cands = await asyncio.to_thread(ss_title_search, platform, title)
+                    if not cands and " - " in title:
+                        # The search wants a close title: "METAL GEAR SOLID - Master Collection Version"
+                        # finds nothing, "METAL GEAR SOLID" lists the collection; scored against the full name.
+                        cands = await asyncio.to_thread(ss_title_search, platform, title.split(" - ")[0])
                     best = max(cands, key=lambda c: search_score(title, c[1]), default=None)
                     if best and search_score(title, best[1]) >= SEARCH_MIN:
                         q = f"gameid={best[0]}"
