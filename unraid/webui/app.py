@@ -371,12 +371,16 @@ def glob_escape(s: str) -> str:
 #   NSP/NSZ/XCI/XCZ dumps by checksum (matches come from the name, the cleaned-name retry and the title
 #   search), and checksumming meant reading every 1-15 GB file in full: a refresh read 232 GB in 15 min
 #   and saturated the array (2026-11-28). Disc systems (ps2, psx, wii, gc) keep checksums: Redump ones match.
+# - [psp] searchStem: CHD and CSO are compressed containers, so their checksum is never the ISO checksum
+#   ScreenScraper stores; reading ~76 GB of them would find nothing. Plain .iso files keep checksums.
 RUN_SETTINGS = ('[main]\n'
                 'ignoreYearInFilename="true"\n'
                 'regionPrios="us, wor, ss, ca, ame, cus, eu, uk, au, nz, jp, de, fr, sp, it, nl, se, dk, no, pl, ru, gr, br, kr, cn, tw, asi"\n'
                 'brackets="false"\n'
                 '[switch]\n'
-                'searchStem="nsp nsz xci xcz"\n')
+                'searchStem="nsp nsz xci xcz"\n'
+                '[psp]\n'
+                'searchStem="chd cso"\n')
 
 
 def settings_file() -> str:
@@ -560,6 +564,7 @@ async def generate(system: str, platform: str, job: dict):
         ex = RUN_DIR / f"exclude-{system}.txt"
         ex.write_text("".join(f"{ROMS / system / f}\n" for f in wrong), encoding="utf-8")
         exclude = ["--excludefrom", str(ex)]
+    clear_fallback_covers(system)
     try:
         await run_skyscraper(["-c", settings_file(), "-p", platform, "-f", "esde", "-i", str(ROMS / system),
                               "-g", str(GAMELISTS / system), "-o", str(MEDIA / system),
@@ -567,6 +572,45 @@ async def generate(system: str, platform: str, job: dict):
     finally:
         if exclude:
             Path(exclude[1]).unlink(missing_ok=True)
+        add_fallback_covers(system)
+
+
+# Games ScreenScraper matched but has no 2D box for (e.g. Devil May Cry 1-3 on Switch) get their screenshot
+# as the cover, so ES-DE and the download page show something. The copies are listed in fallback_covers.json:
+# they are removed before every generate pass, so a real box replaces them once ScreenScraper has one, and
+# "missing" mode still treats these games as missing art.
+def fallback_covers(system: str) -> dict:
+    return load_json(STATE_DIR / "fallback_covers.json", {}).get(system, {})
+
+
+def set_fallback_covers(system: str, files: dict):
+    data = load_json(STATE_DIR / "fallback_covers.json", {})
+    data[system] = files
+    save_json(STATE_DIR / "fallback_covers.json", data)
+
+
+def clear_fallback_covers(system: str):
+    for name in fallback_covers(system).values():
+        (MEDIA / system / "covers" / name).unlink(missing_ok=True)
+    set_fallback_covers(system, {})
+
+
+def add_fallback_covers(system: str):
+    covers_dir, shots_dir = MEDIA / system / "covers", MEDIA / system / "screenshots"
+    have = stems_in(covers_dir)
+    try:
+        shots = {stem(n): n for n in os.listdir(shots_dir)}
+    except OSError:
+        return
+    added = {}
+    for s, name in shots.items():
+        if s not in have:
+            covers_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(shots_dir / name, covers_dir / name)
+            added[s] = name
+    set_fallback_covers(system, added)
+    if added:
+        log(f"   {len(added)} games without box art got their screenshot as the cover")
 
 
 async def scrape_system(system: str, mode: str):
@@ -575,7 +619,7 @@ async def scrape_system(system: str, mode: str):
     files = game_files(system, platform, platforms) if platform else []
     wrong = {f for f, v in marks(system).items() if v == "wrong"}
     if mode == "missing":
-        covers = stems_in(MEDIA / system / "covers")
+        covers = stems_in(MEDIA / system / "covers") - set(fallback_covers(system))
         files = [f for f in files if stem(f) not in covers and f not in wrong]
     job = new_job(system, platform, "scrape", mode, len(files))
     state["job"] = job
