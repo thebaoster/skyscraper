@@ -26,6 +26,8 @@ import os
 import re
 import shutil
 import time
+import urllib.parse
+import urllib.request
 import xml.etree.ElementTree as ET
 from collections import deque
 from pathlib import Path
@@ -79,6 +81,9 @@ PREFIXES = ("disney's ", "disneys ", "the ", "walt disney's ", "marvel's ", "tom
 VERSION = re.compile(r"\s+(rev\s+(prg)?[0-9a-z]+(\.\d+)?|v\d+(\.\d+)*[a-z]?)(?=$|[\s,])", re.I)
 # TOSEC moves articles to the end of the title part: "Legend of Zelda, The" / "Simpsons, The - Bart vs. ..."
 ARTICLE = re.compile(r"^(.*?),\s*(the|a|an)(?=$|\s+-\s+|:)", re.I)
+# Names that went through a URL encoder once: "[0100C11012C68000][v131072][US]" became
+# "5B0100C11012C680005D5Bv1310725D5BUS5D", often with a site tag such as "(rpgonly.com)" after it.
+URL_BRACKETS = re.compile(r"\s*5B.*5D")
 EDITION = re.compile(r"\b(gold|limited|special|collector'?s|deluxe|game of the year|goty|platinum)\s+edition\b", re.I)
 
 
@@ -209,7 +214,7 @@ def set_notfound(system: str, items: list):
 
 def clean_title(stem: str) -> str:
     """Filename stem -> plain title: tags, version tokens and a trailing ', The' fixed."""
-    s = VERSION.sub("", TAGS.sub("", stem)).strip()
+    s = VERSION.sub("", TAGS.sub("", URL_BRACKETS.sub("", stem))).strip()
     m = ARTICLE.match(s)
     if m:
         s = f"{m.group(2).capitalize()} {m.group(1)}{s[m.end():]}"
@@ -217,7 +222,7 @@ def clean_title(stem: str) -> str:
 
 
 def norm_title(s: str) -> str:
-    s = VERSION.sub("", TAGS.sub("", s)).lower().replace("&", "and")
+    s = VERSION.sub("", TAGS.sub("", URL_BRACKETS.sub("", s))).lower().replace("&", "and")
     for p in PREFIXES:
         if s.startswith(p):
             s = s[len(p):]
@@ -465,6 +470,62 @@ def extra_args(system: str) -> list[str]:
     return ["--addext", " ".join(EXTRA_EXT[system])] if system in EXTRA_EXT else []
 
 
+SEARCH_MIN = 0.8  # title-search candidate must be this close to the cleaned file name (plain ratio)
+
+
+def search_score(a: str, b: str) -> float:
+    """Plain title ratio, no containment bonus: 'Gradius' must not pass for 'Arcade Archives GRADIUS III'."""
+    a, b = norm_title(a), norm_title(b)
+    return difflib.SequenceMatcher(None, a, b).ratio() if a and b else 0.0
+
+
+def ss_system_id(platform: str) -> str | None:
+    """ScreenScraper systemeid for a Skyscraper platform, from Skyscraper's own platforms_idmap.csv."""
+    try:
+        for line in (ETC / "platforms_idmap.csv").read_text(encoding="utf-8").splitlines():
+            parts = line.split(",")
+            if len(parts) > 1 and parts[0] == platform and parts[1].strip().isdigit():
+                return parts[1].strip()
+    except OSError:
+        pass
+    return None
+
+
+def _ss_dev():
+    # Skyscraper's own ScreenScraper developer login, decoded exactly as src/strtools.cpp unMagic().
+    magic = b"WowMuchEncryptedVeryImpressIGuessThisHasToBeQuiteLongToAlsoSupportSomeVeryLongKeys"
+    enc = "204;198;236;130;203;181;203;126;191;167;200;198;192;228;169;156"
+    return "muldjord", "".join(chr(int(v) - magic[i]) for i, v in enumerate(enc.split(";")))
+
+
+def ss_title_search(platform: str, title: str) -> list[tuple[str, str]]:
+    """ScreenScraper's title search (jeuRecherche), which Skyscraper does not use: [(game id, title)].
+    Skyscraper only calls jeuInfos, which needs a known file name or checksum."""
+    sysid = ss_system_id(platform)
+    if not sysid or state["creds"] is None:
+        return []
+    devid, devpw = _ss_dev()
+    user, password = state["creds"]
+    q = urllib.parse.urlencode({"devid": devid, "devpassword": devpw, "softname": "skyscraper-webui",
+                                "output": "json", "ssid": user, "sspassword": password,
+                                "systemeid": sysid, "recherche": title})
+    try:
+        with urllib.request.urlopen("https://api.screenscraper.fr/api2/jeuRecherche.php?" + q, timeout=60) as r:
+            data = json.load(r)
+    except Exception as e:  # noqa: BLE001 - network or quota; the caller just moves on
+        log(f"   title search failed for '{title}': {type(e).__name__}")
+        return []
+    out = []
+    for j in data.get("response", {}).get("jeux", []) or []:
+        if not j.get("id"):
+            continue
+        noms = {n.get("region"): n.get("text") for n in j.get("noms", [])}
+        name = noms.get("us") or noms.get("wor") or noms.get("ss") or next(iter(noms.values()), "")
+        if name and "notgame" not in name.lower():
+            out.append((str(j["id"]), name))
+    return out
+
+
 async def scrape_one(cfg: str, system: str, platform: str, file: str, query: str, job: dict,
                      manual: bool = False) -> bool:
     """One game with a custom query. Automatic retries keep Skyscraper's minimum title match (65%)
@@ -543,6 +604,18 @@ async def scrape_system(system: str, mode: str):
                     if await scrape_one(cfg, system, platform, file, q, job):
                         hit = q
                         break
+                if file and not hit:
+                    # Last try: ScreenScraper's title search, then fetch the closest game by its id.
+                    title = clean_title(item["game"])
+                    cands = await asyncio.to_thread(ss_title_search, platform, title)
+                    best = max(cands, key=lambda c: search_score(title, c[1]), default=None)
+                    if best and search_score(title, best[1]) >= SEARCH_MIN:
+                        q = f"gameid={best[0]}"
+                        # Our own title check passed, so accept ScreenScraper's title as it is (-m 0).
+                        if await scrape_one(cfg, system, platform, file, q, job, manual=True):
+                            hit = f"{q} ({best[1]})"
+                    elif cands:
+                        log(f"   title search for '{title}': closest '{best[1]}' too different, skipped")
                 if hit:
                     job["found"] += 1
                     job["recovered"].append({"game": item["game"], "query": hit})
