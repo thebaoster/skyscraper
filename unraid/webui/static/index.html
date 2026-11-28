@@ -199,7 +199,7 @@ function renderStatus(st) {
   if (j) {
     $("jobSys").textContent = `${j.system} (${j.platform})`;
     $("jobPhase").textContent = { gather: "scraping", retry: "retrying not found with cleaned-up names", generate: "writing media", fix: "fixing one game" }[j.phase] || j.phase;
-    $("jobMode").textContent = j.kind === "fix" ? "" : j.mode === "missing" ? "only missing art" : "all games";
+    $("jobMode").textContent = j.kind === "fix" ? "" : j.mode === "missing" ? "only missing art" : j.mode === "refresh" ? "refreshing all games" : "all games";
     const gen = j.phase === "generate", d = gen ? j.gen_done : j.done, t = gen ? j.gen_total : j.total;
     $("jobCount").textContent = `${fmtNum(d)} / ${fmtNum(t)}${j.recovered && j.recovered.length ? ` · recovered ${j.recovered.length}` : ""}`;
     $("jobEta").textContent = j.eta || "-";

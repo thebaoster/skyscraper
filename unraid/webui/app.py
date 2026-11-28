@@ -89,7 +89,7 @@ class Creds(BaseModel):
 
 class ScrapeReq(BaseModel):
     systems: list[str]
-    mode: str = "missing"  # missing | all
+    mode: str = "missing"  # missing | all | refresh (all games, fresh data from ScreenScraper)
 
 
 class FixReq(BaseModel):
@@ -350,6 +350,27 @@ def glob_escape(s: str) -> str:
 
 # ---------- running Skyscraper ----------
 
+# Settings for every Skyscraper run (the run's -c config replaces config.ini):
+# - ignoreYearInFilename: TOSEC names carry a year ("(1990)"); re-releases and other regions often have
+#   another one on ScreenScraper, and Skyscraper would discard an otherwise good match. The title match
+#   and Check matches still guard against wrong games.
+# - regionPrios: US titles first ("Ninja Gaiden", not the European "Shadow Warriors"); a region in the
+#   file name still moves up through Skyscraper's default regionFromFilename="inline".
+# - brackets: ES-DE shows "Gremlins 2: The New Batch", not "... (1990-10)(Sunsoft)(US)".
+RUN_SETTINGS = ('[main]\n'
+                'ignoreYearInFilename="true"\n'
+                'regionPrios="us, wor, ss, ame, cus, ca, eu, uk, jp, au"\n'
+                'brackets="false"\n')
+
+
+def settings_file() -> str:
+    """The run settings without a login, for the generate pass."""
+    RUN_DIR.mkdir(parents=True, exist_ok=True)
+    path = RUN_DIR / "settings.ini"
+    path.write_text(RUN_SETTINGS, encoding="utf-8")
+    return str(path)
+
+
 class CredFile:
     """The login as a 0600 file in RAM for the duration of one task."""
 
@@ -362,11 +383,7 @@ class CredFile:
         user, password = state["creds"]
         fd = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            # TOSEC names carry a year ("(1990)"); a re-release or another region often has a different
-            # one on ScreenScraper, and Skyscraper would discard an otherwise good match. The title match
-            # and Check matches still guard against wrong games.
-            fh.write('[main]\nignoreYearInFilename="true"\n'
-                     f'[screenscraper]\nuserCreds="{user}:{password}"\n')
+            fh.write(RUN_SETTINGS + f'[screenscraper]\nuserCreds="{user}:{password}"\n')
         return str(self.path)
 
     def __exit__(self, *exc):
@@ -472,7 +489,7 @@ async def generate(system: str, platform: str, job: dict):
         ex.write_text("".join(f"{ROMS / system / f}\n" for f in wrong), encoding="utf-8")
         exclude = ["--excludefrom", str(ex)]
     try:
-        await run_skyscraper(["-p", platform, "-f", "esde", "-i", str(ROMS / system),
+        await run_skyscraper(["-c", settings_file(), "-p", platform, "-f", "esde", "-i", str(ROMS / system),
                               "-g", str(GAMELISTS / system), "-o", str(MEDIA / system),
                               "--flags", "unattend,nosubdirs", *exclude, *extra_args(system)], job)
     finally:
@@ -502,7 +519,8 @@ async def scrape_system(system: str, mode: str):
             log(f"== {system} ({platform}): gathering {len(files)} games, mode {mode}")
             await run_skyscraper(["-c", cfg, "-p", platform, "-s", "screenscraper", "-t", THREADS,
                                   "-i", str(ROMS / system), "--includefrom", str(lst),
-                                  "--flags", "unattend,nosubdirs,onlymissing", *extra_args(system)], job)
+                                  "--flags", "unattend,nosubdirs" + ("" if mode == "refresh" else ",onlymissing"),
+                                  *(["--refresh"] if mode == "refresh" else []), *extra_args(system)], job)
         finally:
             lst.unlink(missing_ok=True)
         # Second chance for games not found: cleaned-up names (no region tags, "Disney's", editions, subtitles).
@@ -688,8 +706,8 @@ async def clear_creds():
 async def scrape(r: ScrapeReq):
     if state["creds"] is None:
         raise HTTPException(400, "Set the ScreenScraper login first")
-    if r.mode not in ("missing", "all"):
-        raise HTTPException(400, "mode must be missing or all")
+    if r.mode not in ("missing", "all", "refresh"):
+        raise HTTPException(400, "mode must be missing, all or refresh")
     known = {s["system"] for s in systems()}
     busy = {t["system"] for t in state["queue"] if t["kind"] == "scrape"}
     if state["job"] and state["job"]["kind"] == "scrape":
