@@ -363,12 +363,13 @@ def glob_escape(s: str) -> str:
 # - ignoreYearInFilename: TOSEC names carry a year ("(1990)"); re-releases and other regions often have
 #   another one on ScreenScraper, and Skyscraper would discard an otherwise good match. The title match
 #   and Check matches still guard against wrong games.
-# - regionPrios: US titles first ("Ninja Gaiden", not the European "Shadow Warriors"); a region in the
-#   file name still moves up through Skyscraper's default regionFromFilename="inline".
+# - regionPrios: US titles first ("Ninja Gaiden", not the European "Shadow Warriors"), then every region
+#   Skyscraper knows: media (covers) are picked by the same list, and a short list drops box art that
+#   ScreenScraper only has for, say, "fr". A region in the file name still moves up (regionFromFilename="inline").
 # - brackets: ES-DE shows "Gremlins 2: The New Batch", not "... (1990-10)(Sunsoft)(US)".
 RUN_SETTINGS = ('[main]\n'
                 'ignoreYearInFilename="true"\n'
-                'regionPrios="us, wor, ss, ame, cus, ca, eu, uk, jp, au"\n'
+                'regionPrios="us, wor, ss, ca, ame, cus, eu, uk, au, nz, jp, de, fr, sp, it, nl, se, dk, no, pl, ru, gr, br, kr, cn, tw, asi"\n'
                 'brackets="false"\n')
 
 
